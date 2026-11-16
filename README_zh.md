@@ -5,6 +5,8 @@
 基于 Quectel Pi M2 智能主控板的智能门锁示例，支持摄像头预览与录像、
 人员和包裹检测、指纹开锁及 Coze 语音应答。
 
+系统以 NPU 本地推理完成人员检测（接近、徘徊）与包裹检测，通过 AS608 指纹模块录入与识别开锁、SG90 舵机执行开回锁，并可经 Coze 智能体实现语音对讲应答；事件记录与中英文界面切换由桌面端提供，视觉、音频、指纹、锁体各为独立服务
+
 ![智能门锁主界面](assets/main.png)
 
 ## 功能特性
@@ -67,6 +69,7 @@
 在板子的桌面终端中，以**普通用户**运行（不要对整个脚本使用 sudo）：
 
 ```bash
+sudo apt update
 git clone https://github.com/jjking619/smart-door-lock.git
 cd smart-door-lock
 bash install.sh
@@ -124,9 +127,10 @@ set +a
 
 连接摄像头、显示器和所需音频设备。AS608 的串口 TX/RX 使用 3.3V TTL 电平并交叉连接，
 确保模块供电符合其规格并与主控共地；USB 转串口设备需要 `dialout` 权限。
-SG90 信号线接 M2 **物理 Pin33**，使用独立稳压 5V 电源并与 M2 共地。首次启动前先不要
-连接舵机摇臂或门锁机械负载；启动会立即驱动舵机到回锁角度（默认 0°），应先确认不会
-碰到限位或造成损坏。
+SG90 的信号线接 M2 **物理 Pin33**；舵机电源线接独立稳压 5V 电源，地线接 GND，
+并将电源负极与 M2 共地。Pin33 只接控制信号，不可用 GPIO 或 3.3V 为舵机供电。
+首次启动前先不要连接舵机摇臂或门锁机械负载；启动会立即驱动舵机到回锁角度（默认 0°），
+应先确认角度不会碰到限位或造成损坏。
 
 在桌面终端中运行：
 
@@ -179,18 +183,8 @@ curl -fsS http://127.0.0.1:8086/health
 两次按压多次无法合并时，请用同一手指、相同位置重新录入。录入只登记身份，本身不会开锁。
 指纹模板存放在 AS608 模块中，`data/fingerprint/users.json` 仅保存编号和姓名。
 
-## 6. 使用实际舵机
 
-首次启动前接线并在无机械负载时校准：SG90 信号线接 M2 **物理 Pin33**，
-地线接 GND，电源线接独立稳压 5V 电源，电源与 M2 共地；不要用 GPIO/3.3V 给舵机供电。
-按实际结构调整 `LOCK_SERVO_LOCKED_ANGLE` 和 `LOCK_SERVO_UNLOCKED_ANGLE`，
-确认不会顶住限位或堵转。模板默认 `LOCK_DRIVER=servo`，无需切换驱动；按第 4 节启动，
-检查锁体健康信息及实际开锁、回锁。
-
-SG90 没有位置反馈，断电或进程崩溃时软件无法保证回锁，须保留机械应急开门方式；
-不要仅依赖软件保障人身安全。
-
-## 7. 可选：systemd 后台服务
+## 6. 可选：systemd 后台服务
 
 安装脚本只生成服务文件，不会自动安装或启动它们。先退出桌面启动器及同端口的旧服务，
 并确认配置为 `LOCK_DRIVER=servo`，且舵机已经在无负载下校准、回锁角度安全。启用 lockd
@@ -211,6 +205,16 @@ sudo systemctl status visiond audiood lockd fingerprintd
 启动后台服务后，桌面终端可加载同一配置，再运行 `.venv/bin/python main.py --ui-only`；
 界面关闭不会停止 systemd 服务。移动项目目录或更换运行用户后重新生成并安装服务文件，
 避免与用户级同名服务同时启用。
+
+## 常见问题与排查
+
+- **`main.py` 启动后很快退出（Vision backend not ready）**：`VISION_SOURCE=auto` 只识别 USB 摄像头，没接或没识别到就打不开相机、启动器超时退出。暂无摄像头可先设 `VISION_SOURCE=test` 用合成画面跑通。
+- **没有显示器 / 用 SSH 或 adb 部署**：桌面启动器依赖 UI 存活，无 DISPLAY 会连带停掉服务。改用 `.venv/bin/python main.py --backend-only` 后在浏览器打开 `http://<板子IP>:8083/stream`，或装成 systemd 服务（第 7 节）。
+- **视觉 `/health` 显示 `paused:true`、`ring:0`**：默认无界面时会暂停并释放相机，属正常；需持续检测设 `VISION_PAUSE_WITHOUT_UI=0` 并重启视觉服务。
+- **指纹 `/health` 显示 `connected:false` 或串口无权限**：接好 AS608 并确认运行用户在 `dialout` 组（加入后需重新登录）；必要时设 `FINGERPRINT_SERIAL`。
+- **舵机不动、`driver.error` 报 PWM 权限**：运行 `sudo bash deploy/install_pwm_access.sh "$(id -un)"` 授权 Pin33 后重启锁服务；没有舵机可用 `LOCK_DRIVER=mock` 调试。
+- **没有 Coze / 不想配语音**：启动加 `--no-audio`（此时 8084 不监听属正常）。
+- **端口 8083–8086 被占用**：先停旧实例——`pkill -f 'main.py'` 或 `sudo systemctl stop visiond audiood lockd fingerprintd`。
 
 ## 项目结构
 
@@ -258,8 +262,3 @@ smart-door-lock/
 使用中遇到问题，请到 [Quectel 官方论坛](https://forumschinese.quectel.com/c/quectel-pi/58)
 提交技术咨询，也欢迎提交 Issue 和 Pull Request。
 
-## 注意事项
-
-- 如需无界面时持续检测，将 `VISION_PAUSE_WITHOUT_UI=0`，并重启视觉服务。
-- 指纹管理无需 PIN；录像和事件保存在 `data/`，请注意访问权限、磁盘空间和备份。
-- 本 README 的安装成功不代表真实硬件、网络、模型精度或 Coze 配额已验证。

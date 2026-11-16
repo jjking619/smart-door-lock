@@ -62,6 +62,7 @@ Try it in four steps:
 Run the following in a desktop terminal on the board as a **normal user** (do not run the whole script with sudo):
 
 ```bash
+sudo apt update
 git clone https://github.com/jjking619/smart-door-lock.git
 cd smart-door-lock
 bash install.sh
@@ -100,7 +101,7 @@ The script looks for an agent with the default name "门锁访客助手" and cre
 
 ## 4. Wiring and First Start
 
-Connect the camera, display, and any audio devices. The AS608 TX/RX use 3.3V TTL levels and must be crossed; make sure the module power meets its specification and shares ground with the board. USB-to-serial devices need `dialout` permission. Connect the SG90 signal wire to **physical Pin33** of the M2, powered by a separate regulated 5V supply sharing ground with the M2. Do not attach the servo horn or the door's mechanical load before the first start; startup immediately drives the servo to the locked angle (default 0°), so first confirm it will not hit a limit or cause damage.
+Connect the camera, display, and any audio devices. The AS608 TX/RX use 3.3V TTL levels and must be crossed; make sure the module power meets its specification and shares ground with the board. USB-to-serial devices need `dialout` permission. Connect the SG90 signal wire to M2 **physical Pin33**. Connect the servo power wire to a separate regulated 5V supply and its ground wire to GND; connect the supply negative to M2 ground. Pin33 carries the control signal only; do not use a GPIO or 3.3V pin to power the servo. Do not attach the servo horn or the door's mechanical load before the first start; startup immediately drives the servo to the locked angle (default 0°), so first confirm it will not hit a limit or cause damage.
 
 In a desktop terminal:
 
@@ -145,7 +146,7 @@ If the two presses repeatedly fail to merge, enroll again with the same finger i
 
 ## 6. Using the Real Servo
 
-Wire it and calibrate with no mechanical load before the first start: SG90 signal to **physical Pin33** of the M2, ground to GND, power to a separate regulated 5V supply sharing ground with the M2; never power the servo from GPIO/3.3V. Adjust `LOCK_SERVO_LOCKED_ANGLE` and `LOCK_SERVO_UNLOCKED_ANGLE` to your mechanism so it does not hit a limit or stall. The template default is `LOCK_DRIVER=servo`, so no driver switch is needed; start as in section 4 and check lock health and real unlock/re-lock.
+Before the first start, wire as described in section 4 and calibrate with no mechanical load. Confirm again: Pin33 connects to the signal wire, the servo is powered by a separate regulated 5V supply, and the supply shares ground with the M2; do not power the servo from GPIO/3.3V. Adjust `LOCK_SERVO_LOCKED_ANGLE` and `LOCK_SERVO_UNLOCKED_ANGLE` for your mechanism, ensuring the servo does not hit a limit or stall. The template defaults to `LOCK_DRIVER=servo`, so no driver switch is needed. After startup, check lock health and verify actual unlocking and re-locking.
 
 The SG90 has no position feedback, so software cannot guarantee re-locking after power loss or a crash. Keep a mechanical emergency way to open the door, and do not rely on software alone for personal safety.
 
@@ -163,6 +164,16 @@ sudo systemctl status visiond audiood lockd fingerprintd
 ```
 
 Enable only the services you need. They read the same `doorlock.env`; after editing it, restart the affected services, e.g. `sudo systemctl restart audiood`. View logs with `sudo journalctl -u visiond -u audiood -u lockd -u fingerprintd -n 100 --no-pager`. With the background services running, load the same config in a desktop terminal and run `.venv/bin/python main.py --ui-only`; closing the UI does not stop the systemd services. After moving the project directory or changing the run user, regenerate and reinstall the service files, and avoid enabling same-named user-level services at the same time.
+
+## Troubleshooting & FAQ
+
+- **`main.py` exits shortly after start (Vision backend not ready)**: `VISION_SOURCE=auto` only detects USB cameras; with none attached the camera won't open and the launcher times out. To test without a camera, set `VISION_SOURCE=test`.
+- **No display / deploying over SSH or adb**: the desktop launcher dies with the UI, so without a DISPLAY the services stop too. Use `.venv/bin/python main.py --backend-only` and open `http://<board-ip>:8083/stream`, or install the systemd services (section 7).
+- **Vision `/health` shows `paused:true`, `ring:0`**: expected with the default pause-without-UI behavior; set `VISION_PAUSE_WITHOUT_UI=0` and restart to keep detecting.
+- **Fingerprint `/health` shows `connected:false` or the port is permission denied**: connect the AS608 and ensure the user is in `dialout` (log out and back in); set `FINGERPRINT_SERIAL` if discovery fails.
+- **Servo won't move; `driver.error` reports PWM permission**: run `sudo bash deploy/install_pwm_access.sh "$(id -un)"` to authorize Pin33, then restart the lock service; use `LOCK_DRIVER=mock` to test without a servo.
+- **No Coze / no audio**: start with `--no-audio` (port 8084 not listening is then normal).
+- **Ports 8083–8086 in use**: stop the old instance first — `pkill -f 'main.py'` or `sudo systemctl stop visiond audiood lockd fingerprintd`.
 
 ## Project Structure
 
