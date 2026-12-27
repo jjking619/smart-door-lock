@@ -64,7 +64,7 @@ Run the following in a desktop terminal on the board as a **normal user** (do no
 ```bash
 sudo apt update
 git clone https://github.com/Quectel-Pi/demo-smart-door-lock
-cd smart-door-lock
+cd demo-smart-door-lock
 bash install.sh
 ```
 
@@ -102,6 +102,24 @@ The script looks for an agent with the default name "门锁访客助手" and cre
 ## 4. Wiring and First Start
 
 Connect the camera, display, and any audio devices. The AS608 TX/RX use 3.3V TTL levels and must be crossed; make sure the module power meets its specification and shares ground with the board. USB-to-serial devices need `dialout` permission. Connect the SG90 signal wire to M2 **physical Pin33**. Connect the servo power wire to a separate regulated 5V supply and its ground wire to GND; connect the supply negative to M2 ground. Pin33 carries the control signal only; do not use a GPIO or 3.3V pin to power the servo. Do not attach the servo horn or the door's mechanical load before the first start; startup immediately drives the servo to the locked angle (default 0°), so first confirm it will not hit a limit or cause damage.
+
+### Hardware Wiring Table
+
+| Component | Pin or wire color | Connect to | Notes |
+| --- | --- | --- | --- |
+| AS608 fingerprint module | Pin 1, red (VCC) | USB-to-TTL adapter 3.3V | **Do not connect to 5V.** |
+| AS608 fingerprint module | Pin 2, yellow (TX) | USB-to-TTL adapter RX | Cross TX and RX. |
+| AS608 fingerprint module | Pin 3, white (RX) | USB-to-TTL adapter TX | Cross TX and RX. |
+| AS608 fingerprint module | Pin 4, black (GND) | USB-to-TTL adapter GND | Share ground with the M2. |
+| AS608 fingerprint module | Pin 5, blue (TOUCH output) | Leave disconnected | - |
+| AS608 fingerprint module | Pin 6, green (TOUCH power) | Leave disconnected | - |
+| AS608 fingerprint module | Pins 7 and 8 (USB signals) | Leave disconnected | These pins are not used for UART. |
+| USB-to-TTL adapter | USB plug | M2 **USB Host** port | Use only the adapter's 3.3V output to power the AS608; leave any separate VCC pin disconnected. |
+| SG90 servo | Orange or yellow signal wire | M2 physical pin 33 (PWM) | Pin 33 carries the control signal only. |
+| SG90 servo | Red power wire | Adjustable buck regulator 5V output | Do not power the servo from an M2 GPIO or 3.3V pin. |
+| SG90 servo | Brown or black ground wire | Adjustable buck regulator GND | - |
+| Adjustable buck regulator | GND | M2 GND | Share ground with the M2. |
+| Battery pack | Positive and negative terminals | Adjustable buck regulator input | Check polarity before connecting. |
 
 In a desktop terminal:
 
